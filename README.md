@@ -37,6 +37,10 @@ Las imágenes de demostración proceden de la app ejecutada en un Honor Magic 6 
 
 [Guía completa y galería de 22 capturas](docs/ANDROID-AUTO-ES.md) · [Listado de cambios](CHANGELOG.md) · [Notas técnicas y validación](docs/android-auto.md).
 
+## Descargar
+
+[APK 0.4.0-auto.2 y checksum](https://github.com/merastarchaser/downtify-with-android-auto-support/releases/tag/v0.4.0-auto.2). El APK no contiene cuentas ni música; cada instalación vincula su propio servidor. Consulta las notas de firma de la release antes de actualizar otra instalación.
+
 ## Instalación y conexión
 
 1. Compila la variante `auto` con `./gradlew :app:assembleAuto` e instala `app/build/outputs/apk/auto/app-auto.apk`. Las notas de [compilación y firma](docs/releasing.md) explican cómo conservar actualizaciones compatibles.

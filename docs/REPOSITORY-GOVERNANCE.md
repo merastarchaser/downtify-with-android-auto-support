@@ -23,3 +23,9 @@ gh api repos/merastarchaser/downtify-with-android-auto-support/rules/branches/ma
 ```
 
 No se prueban bloqueos con un force push o una eliminación real de main. Un dry run de Git no verifica todos los controles del servidor. La comprobación lee las reglas activas y confirma su configuración.
+
+## Configuración publicada
+
+- [Regla de integridad de main](https://github.com/merastarchaser/downtify-with-android-auto-support/rules/29438423): activa y sin bypass.
+- [Regla de PR y aprobación](https://github.com/merastarchaser/downtify-with-android-auto-support/rules/29438424): activa, con la excepción personal del usuario propietario.
+- La publicación inicial se hizo con las reglas ya activas. GitHub aceptó el push normal del propietario y registró el bypass de su check pendiente.
