@@ -30,7 +30,8 @@
           "merge",
           "squash",
           "rebase"
-        ]
+        ],
+        "require_extra_approval_for_unattributed_changes": false
       }
     },
     {
