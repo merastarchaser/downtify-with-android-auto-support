@@ -3,9 +3,13 @@ package com.henriquesebastiao.downtify.core.player
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.henriquesebastiao.downtify.core.data.NetworkMonitor
 import com.henriquesebastiao.downtify.core.data.di.ApplicationScope
+import com.henriquesebastiao.downtify.core.data.offline.OfflineRepository
+import com.henriquesebastiao.downtify.core.network.ServerUrls
 import com.henriquesebastiao.downtify.core.network.di.StreamingClient
 import com.henriquesebastiao.downtify.core.network.session.Session
 import com.henriquesebastiao.downtify.core.network.session.SessionStore
@@ -21,7 +25,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -37,19 +49,47 @@ class SessionArtworkCache @Inject constructor(
     private val sessions: SessionStore,
     @StreamingClient client: OkHttpClient,
     @ApplicationScope scope: CoroutineScope,
+    private val offline: OfflineRepository,
+    private val network: NetworkMonitor,
 ) {
     private val root = File(context.cacheDir, "session-artwork")
+    private val permanent = File(context.filesDir, "offline-artwork")
+    private val revision = MutableStateFlow(0L)
+    val changes = revision.asStateFlow()
     private val lock = Mutex()
-    private val http = client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+    private val preparations = Array(16) { Mutex() }
+    private val http = client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
 
     init {
         scope.launch(Dispatchers.IO) {
             sessions.ensureLoaded()
             sessions.session.map { it?.artworkOwner }.distinctUntilChanged().collect { owner ->
                 lock.withLock {
-                    root.listFiles()?.filter {
-                        it.name != owner && HEX.matches(it.name)
-                    }?.forEach(File::deleteRecursively)
+                    listOf(root, permanent).forEach { directory ->
+                        directory.listFiles()?.filter {
+                            it.name != owner && HEX.matches(it.name)
+                        }?.forEach(File::deleteRecursively)
+                    }
+                }
+            }
+        }
+        // Backfills existing downloads as well as new ones. This runs without a phone Activity.
+        scope.launch(Dispatchers.IO) {
+            sessions.ensureLoaded()
+            combine(offline.state.filterNotNull(), sessions.session, network.status) { files, session, status ->
+                Triple(files, session, status.online)
+            }.collectLatest { (files, paired, online) ->
+                if (paired == null) return@collectLatest
+                val keep = files.files.keys.mapTo(mutableSetOf()) { digest(it) + ".jpg" }
+                lock.withLock {
+                    File(permanent, paired.artworkOwner).listFiles()?.filter { it.name !in keep }?.forEach(File::delete)
+                }
+                val tracks = files.collections.flatMap { it.tracks }.distinctBy { it.id }
+                    .filter { it.id in files.files && it.hasCover }
+                for (track in tracks) {
+                    currentCoroutineContext().ensureActive()
+                    val source = Uri.parse(ServerUrls.cover(paired.baseUrl, track.id, ServerUrls.COVER_LARGE))
+                    prepare(track.id, source, online)
                 }
             }
         }
@@ -59,32 +99,102 @@ class SessionArtworkCache @Inject constructor(
         withContext(Dispatchers.IO) {
             val owner = sessions.current?.artworkOwner ?: return@withContext null
             if (source.scheme !in setOf("http", "https")) return@withContext null
-            lock.withLock {
-                if (sessions.current?.artworkOwner != owner) return@withLock null
-                val key = digest("$mediaId\u0000$source")
-                val file = File(File(root, owner), "$key.jpg")
-                try {
-                    if (!file.isFile && (!allowNetwork || !save(source, owner, file))) return@withLock null
-                    file.setLastModified(System.currentTimeMillis())
-                    trim(file)
-                    Uri.Builder().scheme("content").authority("${context.packageName}.artwork")
-                        .appendPath(owner).appendPath(key).build()
-                } catch (_: IOException) {
-                    null
-                } catch (_: IllegalArgumentException) {
-                    null
+            cachedBlocking(mediaId, source)?.takeIf { it.lastPathSegment == "offline" }?.let { return@withContext it }
+            val downloaded = mediaId in offline.state.value?.files.orEmpty()
+            val key = if (downloaded) digest(mediaId) else digest("$mediaId\u0000$source")
+            val directory = if (downloaded) permanent else root
+            val file = File(File(directory, owner), "$key.jpg")
+            try {
+                preparations[(key.hashCode() and Int.MAX_VALUE) % preparations.size].withLock {
+                    if (!file.isFile) ensureImage(file, mediaId, source, owner, downloaded, allowNetwork)
                 }
+                if (sessions.current?.artworkOwner != owner || !file.isFile) return@withContext null
+                file.setLastModified(System.currentTimeMillis())
+                if (!downloaded) lock.withLock { trim(file) }
+                contentUri(owner, key, downloaded)
+            } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
+                null
+            } catch (_: IllegalArgumentException) {
+                null
             }
         }
 
+    private suspend fun ensureImage(
+        file: File,
+        mediaId: String,
+        source: Uri,
+        owner: String,
+        downloaded: Boolean,
+        allowNetwork: Boolean,
+    ) {
+        val bitmap = localBitmap(mediaId, source, owner, downloaded)
+            ?: (if (allowNetwork && network.status.value.online) download(source) else null)
+            ?: return
+        try {
+            currentCoroutineContext().ensureActive()
+            lock.withLock {
+                if (sessions.current?.artworkOwner != owner) return@withLock
+                val parent = checkNotNull(file.parentFile)
+                if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Could not save artwork")
+                if (!file.isFile) {
+                    publish(bitmap, file, parent)
+                    revision.value++
+                }
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun localBitmap(mediaId: String, source: Uri, owner: String, downloaded: Boolean): Bitmap? {
+        if (!downloaded) return null
+        val temporary = File(File(root, owner), "${digest("$mediaId\u0000$source")}.jpg")
+        return (if (temporary.isFile) decode(temporary.readBytes()) else null) ?: embedded(mediaId)
+    }
+
     /** Cache-only lookup never waits for a network fetch or the writer mutex. */
     suspend fun cached(mediaId: String, source: Uri): Uri? = withContext(Dispatchers.IO) {
-        val owner = sessions.current?.artworkOwner ?: return@withContext null
+        cachedBlocking(mediaId, source)
+    }
+
+    /** Called by Media3's artwork loader before it opens an initial HTTP artwork URI. */
+    fun resolveLocal(source: Uri): Uri {
+        val paired = sessions.current ?: return source
+        if (source.pathSegments.lastOrNull() != "cover") return source
+        val id = source.pathSegments.dropLast(1).lastOrNull() ?: return source
+        val expected = Uri.parse(ServerUrls.cover(paired.baseUrl, id, ServerUrls.COVER_LARGE))
+        if (source.buildUpon().clearQuery().build() != expected.buildUpon().clearQuery().build()) return source
+        return cachedBlocking(id, expected) ?: source
+    }
+
+    private fun cachedBlocking(mediaId: String, source: Uri): Uri? {
+        val owner = sessions.current?.artworkOwner ?: return null
+        val localKey = digest(mediaId)
+        if (File(File(permanent, owner), "$localKey.jpg").isFile && sessions.current?.artworkOwner == owner) {
+            return contentUri(owner, localKey, true)
+        }
         val key = digest("$mediaId\u0000$source")
         val file = File(File(root, owner), "$key.jpg")
-        if (!file.isFile || sessions.current?.artworkOwner != owner) return@withContext null
+        if (!file.isFile || sessions.current?.artworkOwner != owner) return null
+        return contentUri(owner, key, false)
+    }
+
+    private fun contentUri(owner: String, key: String, downloaded: Boolean): Uri =
         Uri.Builder().scheme("content").authority("${context.packageName}.artwork")
-            .appendPath(owner).appendPath(key).build()
+            .appendPath(owner).appendPath(key).apply { if (downloaded) appendPath("offline") }.build()
+
+    private fun embedded(mediaId: String): Bitmap? {
+        val audio = offline.localAudio(mediaId) ?: return null
+        val reader = MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(context, audio.uri)
+            reader.embeddedPicture?.takeIf { it.size <= MAX_INPUT_BYTES }?.let(::decode)
+        } catch (_: RuntimeException) {
+            null
+        } finally {
+            reader.release()
+        }
     }
 
     /** Resolves only previously prepared images for the current association, never a URL or arbitrary path. */
@@ -95,26 +205,14 @@ class SessionArtworkCache @Inject constructor(
             throw FileNotFoundException()
         }
         val parts = uri.pathSegments
-        if (parts.size != 2 || parts.any { !HEX.matches(it) } ||
-            parts[0] != sessions.current?.artworkOwner
-        ) {
+        val validPath = parts.size in 2..3 && parts.take(2).all { HEX.matches(it) } &&
+            (parts.size == 2 || parts.last() == "offline")
+        if (!validPath || parts.firstOrNull() != sessions.current?.artworkOwner) {
             throw FileNotFoundException()
         }
-        val file = File(File(root, parts[0]), "${parts[1]}.jpg")
+        val directory = if (parts.size == 3) permanent else root
+        val file = File(File(directory, parts[0]), "${parts[1]}.jpg")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    }
-
-    private fun save(source: Uri, owner: String, file: File): Boolean {
-        val bitmap = download(source) ?: return false
-        try {
-            if (sessions.current?.artworkOwner != owner) return false
-            val parent = file.parentFile ?: return false
-            if (!parent.isDirectory && !parent.mkdirs()) return false
-            publish(bitmap, file, parent)
-            return true
-        } finally {
-            bitmap.recycle()
-        }
     }
 
     private fun publish(bitmap: Bitmap, file: File, parent: File) {
@@ -129,13 +227,20 @@ class SessionArtworkCache @Inject constructor(
         }
     }
 
-    private fun fetch(source: Uri): ByteArray? =
-        http.newCall(Request.Builder().url(source.toString()).build()).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            val body = response.body
-            if (body.contentLength() > MAX_INPUT_BYTES) return@use null
-            body.byteStream().use(::readLimited)
+    private suspend fun fetch(source: Uri): ByteArray? {
+        val call = http.newCall(Request.Builder().url(source.toString()).build())
+        val cancel = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+        return try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body
+                if (body.contentLength() > MAX_INPUT_BYTES) return@use null
+                body.byteStream().use(::readLimited)
+            }
+        } finally {
+            cancel?.dispose()
         }
+    }
 
     private fun readLimited(input: InputStream): ByteArray? {
         val output = ByteArrayOutputStream()
@@ -149,8 +254,9 @@ class SessionArtworkCache @Inject constructor(
         return output.toByteArray()
     }
 
-    private fun download(source: Uri): Bitmap? {
-        val bytes = fetch(source) ?: return null
+    private suspend fun download(source: Uri): Bitmap? = fetch(source)?.let(::decode)
+
+    private fun decode(bytes: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

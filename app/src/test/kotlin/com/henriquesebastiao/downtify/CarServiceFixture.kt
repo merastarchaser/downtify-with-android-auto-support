@@ -39,6 +39,10 @@ internal class CarServiceFixture {
         ReflectionHelpers.setField(service, "injected", true)
         service.audioDataSource = source
         service.artworkDataSource = source
+        service.audioCache = mockk(relaxed = true)
+        service.recents = mockk(relaxed = true) {
+            every { recents(any()) } returns MutableStateFlow(emptyList())
+        }
         service.library = mockk(relaxed = true) {
             every { library } returns
                 MutableStateFlow<LibrarySnapshot?>(LibrarySnapshot(listOf(track("a"), track("b"))))
@@ -67,6 +71,7 @@ internal class CarServiceFixture {
         }
         service.readAhead = mockk(relaxed = true) { every { enabled } returns true }
         service.artwork = mockk(relaxed = true) {
+            every { changes } returns MutableStateFlow(0L)
             coEvery { cached(any(), any()) } returns null
             coEvery { prepare(any(), any(), any()) } returns null
         }

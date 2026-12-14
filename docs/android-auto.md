@@ -1,12 +1,14 @@
 # Android Auto
 
+[Guía de instalación y galería de capturas en español](ANDROID-AUTO-ES.md).
+
 The phone app exposes a Media3 library service. Android Auto renders the driving interface; the phone activity is not a car screen. This is not a separate Android Automotive OS application.
 
 ## Available content
 
-Browse playlists, liked songs, artists, albums, all library tracks, and completed offline downloads. The catalog uses the existing local library and permissions, not online search. Playlist and album order are preserved. Selecting a row starts its collection at that row in the same player/queue used by the phone. A browser that limits root entries receives one Library folder containing all six categories.
+Browse playlists, liked songs, artists, albums, all library tracks, and completed offline downloads. The catalog uses the existing local library and permissions, not online search. Playlist and album order are preserved. Selecting a row starts its collection at that row in the same player/queue used by the phone. The four primary tabs are Home, Playlists, Library and Downloads. Home combines recent collections, favorite playlists and recently added albums. Downloads groups completed local music by tracks, playlists, albums and likes. A browser that limits root entries receives one Library folder containing these four sections.
 
-Text and voice search match local title, artist and album metadata. A unique playable voice result can start playback; ambiguous requests require choosing a search result. No download or administrative actions are exposed. Browsing never starts playback.
+Text and voice search match local title, artist, album and playlist metadata. A unique playable voice result can start playback; ambiguous requests require choosing a search result. No download or administrative actions are exposed. Browsing never starts playback.
 
 The existing sync coordinator runs while either the phone UI or the media service is active, with one shared sync loop. Reopening a catalog page does not rescan files or call server search. No server endpoint changes are required.
 
@@ -14,7 +16,7 @@ The existing sync coordinator runs while either the phone UI or the media servic
 
 Trusted system/media controllers can browse and play. App-specific queue commands remain private to the phone app. External requests resolve known catalog IDs; supplied audio URLs are discarded and unknown IDs are rejected.
 
-External artwork uses opaque read-only local content URIs, prepared asynchronously with the existing authenticated HTTP client. Images are at most 512 pixels, input is limited to 8 MiB, and the disk cache is capped at 32 MiB. Browsing reads ready images without waiting for network. Playback prepares the current and up to three following covers, without changing audio preloading settings. Images from a previous association cannot be reopened after changing accounts.
+External artwork uses opaque read-only local content URIs, prepared asynchronously with the existing authenticated HTTP client. Images are at most 512 pixels, input is limited to 8 MiB, and the disk cache is capped at 32 MiB. Browsing reads ready images without waiting for network. Playback prepares the current and up to three following covers, without changing audio preloading settings. Downloaded tracks also keep a separate per-association image in files/offline-artwork, outside the evictable cache. Existing downloads are backfilled while the app runs, using a cached image or embedded file artwork before HTTP. Both file and SAF downloads are supported. The persistent content URI is independent of the server address. Images from a previous association cannot be reopened after changing accounts.
 
 ## Validation
 
@@ -69,8 +71,9 @@ Its library root is static and immediately available, including when unpaired;
 authentication errors are returned when content is requested. Browsing does not
 prepare audio or seize focus. Storage loading remains off the main thread.
 
-The four primary sections are Playlists, Liked songs, Library and Offline. Library
-contains Artists, Albums and Tracks. Receivers requesting fewer than four root
+The four primary sections are Home, Playlists, Library and Downloads. Library
+contains Liked songs, Artists, Albums and Tracks. Downloads separates local tracks,
+playlists, albums and liked tracks. Receivers requesting fewer than four root
 items receive a single Collections folder. Large collections use range folders
 with at most 100 children per node; selected playlist rows retain their full
 original queue and position. Searches with more than 100 matches ask for a more

@@ -38,7 +38,7 @@ object MediaItems {
     fun originalArtwork(item: MediaItem): Uri? =
         item.mediaMetadata.extras?.getString(EXTRA_ORIGINAL_ARTWORK)?.let(Uri::parse) ?: item.mediaMetadata.artworkUri
 
-    fun withArtwork(item: MediaItem, uri: Uri): MediaItem {
+    fun withArtwork(item: MediaItem, uri: Uri?): MediaItem {
         val original = originalArtwork(item)
         val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply {
             original?.let { putString(EXTRA_ORIGINAL_ARTWORK, it.toString()) }

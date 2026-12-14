@@ -119,7 +119,11 @@ class PlaybackPersistenceTest {
         val source = mockk<DataSource.Factory>()
         val player = ExoPlayer.Builder(RuntimeEnvironment.getApplication())
             .setLooper(Looper.getMainLooper()).setMediaSourceFactory(DefaultMediaSourceFactory(source)).build()
-        val persistence = PlaybackPersistence(player, repository, sessions, backgroundScope)
+        val cover = android.net.Uri.parse("content://fixture.artwork/downloaded")
+        val artwork = mockk<SessionArtworkCache> {
+            coEvery { cached(any(), any()) } returns cover
+        }
+        val persistence = PlaybackPersistence(player, repository, sessions, backgroundScope, artwork)
         try {
             persistence.start()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { persistence.awaitReady() }
@@ -133,10 +137,11 @@ class PlaybackPersistenceTest {
             assertEquals(12_345L, player.currentPosition)
             assertEquals(listOf(2, 0, 1), PlayOrder.shuffled(player.currentTimeline))
             assertEquals(Player.STATE_IDLE, player.playbackState)
+            assertEquals(cover, player.getMediaItemAt(0).mediaMetadata.artworkUri)
             assertFalse(player.playWhenReady)
             assertEquals(
                 "https://new.example",
-                player.currentMediaItem!!.mediaMetadata.artworkUri!!.let {
+                MediaItems.originalArtwork(player.currentMediaItem!!)!!.let {
                     "${it.scheme}://${it.host}"
                 },
             )

@@ -10,9 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "com.henriquesebastiao.downtify"
-        versionCode = 8
+        versionCode = 9
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     // The release key comes from the environment (the GitHub Actions release workflow sets these;
@@ -33,12 +34,20 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "Downtify Auto Demo"
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+        create("auto") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".auto"
+            versionNameSuffix = "-auto.2"
+            manifestPlaceholders["appLabel"] = "Downtify"
+            matchingFallbacks += listOf("release")
         }
     }
 

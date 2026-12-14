@@ -7,6 +7,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.henriquesebastiao.downtify.core.data.db.DowntifyDatabase
 import com.henriquesebastiao.downtify.core.data.db.LikeDao
 import com.henriquesebastiao.downtify.core.data.db.OfflineDao
+import com.henriquesebastiao.downtify.core.data.db.OfflineFileEntity
 import com.henriquesebastiao.downtify.core.data.db.PlaylistDao
 import com.henriquesebastiao.downtify.core.data.library.LibraryRepository
 import com.henriquesebastiao.downtify.core.data.library.LibrarySnapshot
@@ -20,6 +21,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
 import io.mockk.verifyOrder
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +35,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OfflineRepositoryStorageTest {
+    private val dao = mockk<OfflineDao> {
+        every { observeCollections() } returns emptyFlow()
+        every { observeFiles() } returns emptyFlow()
+        coEvery { files() } returns emptyList()
+    }
     private val storage = mockk<OfflineStorage>(relaxed = true)
     private val settings = mockk<SettingsRepository> {
         every { settings } returns MutableStateFlow(UserSettings())
@@ -89,6 +96,22 @@ class OfflineRepositoryStorageTest {
         assertTrue(repository.locationChange.value is OfflineLocationChange.Failed)
     }
 
+    @Test
+    fun `sweep keeps a committed receipt before its flow snapshot arrives`() = runTest {
+        coEvery { dao.files() } returns listOf(OfflineFileEntity("new", "Music/new.mp3", 100, 1))
+        val stale = OfflineState(
+            collections = emptyList(),
+            files = emptyMap(),
+            plan = com.henriquesebastiao.downtify.core.model.OfflinePlan.Empty,
+            limitBytes = 1,
+            wifiOnly = true,
+        )
+
+        repository().reconcileSafely(stale)
+
+        verify { storage.sweep(match { "Music/new.mp3" in it }) }
+    }
+
     private fun mockWorkCancellation() {
         mockkStatic(WorkManagerImpl::class)
         every { WorkManagerImpl.getInstance(context) } returns workManager
@@ -98,10 +121,6 @@ class OfflineRepositoryStorageTest {
     }
 
     private fun TestScope.repository(): OfflineRepository {
-        val dao = mockk<OfflineDao> {
-            every { observeCollections() } returns emptyFlow()
-            every { observeFiles() } returns emptyFlow()
-        }
         val playlists = mockk<PlaylistDao> { every { observeAll() } returns emptyFlow() }
         val likes = mockk<LikeDao> { every { observeIds() } returns emptyFlow() }
         val db = mockk<DowntifyDatabase> {

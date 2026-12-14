@@ -97,6 +97,8 @@ class SettingsViewModel @Inject constructor(
     }
     fun unpair() = launch { server.unpair() }
 
+    suspend fun changeAddress(input: String) = server.changeAddress(input)
+
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }
     }

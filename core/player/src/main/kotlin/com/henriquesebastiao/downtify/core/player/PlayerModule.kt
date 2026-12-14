@@ -76,8 +76,13 @@ object PlayerModule {
     @Provides
     @Singleton
     @ArtworkDataSource
-    fun artworkDataSource(@ApplicationContext context: Context, http: OkHttpDataSource.Factory): DataSource.Factory =
-        DefaultDataSource.Factory(context, http)
+    fun artworkDataSource(
+        @ApplicationContext context: Context,
+        http: OkHttpDataSource.Factory,
+        artwork: SessionArtworkCache,
+    ): DataSource.Factory = ResolvingDataSource.Factory(DefaultDataSource.Factory(context, http)) { spec ->
+        spec.withUri(artwork.resolveLocal(spec.uri))
+    }
 
     private const val USER_AGENT = "Downtify-Android"
 }

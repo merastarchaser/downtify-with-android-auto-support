@@ -115,6 +115,23 @@ class CarLibraryTest {
         assertEquals(tracks, playback.first)
     }
 
+    @Test fun `downloaded playlist retains order duplicates and only complete local tracks`() {
+        val index = catalog(listOf(Playlist("Road", false, "", listOf("b", "a", "b"))), offline = setOf("b"))
+        val playlist = index.children(CarLibrary.OFFLINE_PLAYLISTS)!!.single()
+        val rows = index.children(playlist.id)!!.filter { it.track != null }
+        assertEquals(listOf("b", "b"), rows.map { it.track!!.id })
+        assertEquals(listOf(second, second), index.playback(rows.last().id)!!.first)
+        assertEquals(1, index.playback(rows.last().id)!!.second)
+        assertEquals(listOf("B"), index.children(CarLibrary.OFFLINE_ALBUMS)!!.map { it.title })
+    }
+
+    @Test fun `playlist search and unknown shuffle actions resolve through the catalog`() {
+        val index = catalog(listOf(Playlist("Road Trip", false, "", listOf("a", "b"))))
+        val playlist = index.search("road trip").single()
+        assertEquals(listOf(first, second), index.playback(playlist.id)!!.first)
+        assertNull(index.playback("auto:shuffle:malformed"))
+    }
+
     private fun track(id: String, title: String, artist: String, album: String) = Track(
         id = id, file = "$id.flac", title = title, artist = artist, artists = listOf(artist), album = album,
         albumArtist = artist, albumId = album, artistId = artist, trackNumber = 1, year = "2026", duration = 120.0,

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_address">Промяна на адреса на сървъра</string>
+    <string name="settings_change_address_body">Използвайте VPN адреса за достъп до същия сървър извън дома. Профилът, библиотеката и изтеглянията се запазват.</string>
+    <string name="settings_change_address_different">Това е друг сървър. Адресът не е променен.</string>
+    <string name="settings_address_checking">Проверка…</string>
+    <string name="settings_address_save">Запазване на адреса</string>
+</resources>

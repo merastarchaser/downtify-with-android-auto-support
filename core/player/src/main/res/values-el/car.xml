@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="car_home">Αρχική</string>
+    <string name="car_downloads">Λήψεις</string>
     <string name="car_library">Βιβλιοθήκη</string>
     <string name="car_playlists">Λίστες αναπαραγωγής</string>
     <string name="car_favorites">Αγαπημένα</string>

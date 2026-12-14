@@ -86,6 +86,8 @@ class ReadAheadBuffer @Inject constructor(
         }
     }
     val enabled: Boolean get() = prefs.readAhead.tracks > 0
+    val preloadsOnCurrentNetwork: Boolean
+        get() = enabled && (!network.status.value.metered || prefs.readAhead.mobile)
 
     fun start(player: Player, scope: CoroutineScope) {
         stop()

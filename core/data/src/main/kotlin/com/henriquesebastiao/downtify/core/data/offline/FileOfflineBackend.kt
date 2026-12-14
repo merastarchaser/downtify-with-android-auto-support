@@ -9,8 +9,9 @@ import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 
-internal class FileOfflineBackend(private val root: File, private val onChanged: (File) -> Unit = {}) :
-    OfflineBackend {
+internal class FileOfflineBackend(root: File, private val onChanged: (File) -> Unit = {}) : OfflineBackend {
+    private val root = root.canonicalFile
+
     override fun target(path: String): OfflineTarget = FileTarget(safeFile(path))
 
     override fun audio(path: String): OfflineAudio? = safeFile(path).takeIf { it.isFile }?.toAudio(path)
@@ -88,16 +89,24 @@ internal class FileOfflineBackend(private val root: File, private val onChanged:
         override fun inputStream(): InputStream = FileInputStream(file)
         override fun outputStream(append: Boolean): OutputStream {
             file.parentFile?.mkdirs()
-            return object : FilterOutputStream(FileOutputStream(file, append)) {
-                override fun close() {
-                    super.close()
-                    if (!path.startsWith("${OfflinePaths.PARTS}/")) onChanged(file)
-                }
+            return MediaFileOutputStream(FileOutputStream(file, append)) {
+                if (!path.startsWith("${OfflinePaths.PARTS}/")) onChanged(file)
             }
         }
     }
 
     private companion object {
         val MANAGED_FOLDERS = listOf(OfflinePaths.MUSIC, OfflinePaths.PLAYLISTS, OfflinePaths.PARTS)
+    }
+}
+
+/** FilterOutputStream otherwise turns each audio chunk into thousands of single-byte disk writes. */
+internal class MediaFileOutputStream(output: OutputStream, private val onClosed: () -> Unit) :
+    FilterOutputStream(output) {
+    override fun write(buffer: ByteArray, offset: Int, length: Int) = out.write(buffer, offset, length)
+
+    override fun close() {
+        super.close()
+        onClosed()
     }
 }

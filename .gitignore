@@ -55,3 +55,9 @@ replay_pid*
 
 # Generated using ignr.py - github.com/Antrikshy/ignr.py
 
+
+# Local delivery artifacts and device-specific configuration
+/dist/
+*.apk
+.env
+.env.*

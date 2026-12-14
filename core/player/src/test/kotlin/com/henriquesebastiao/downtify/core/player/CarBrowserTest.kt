@@ -18,6 +18,7 @@ import com.henriquesebastiao.downtify.core.model.Track
 import com.henriquesebastiao.downtify.core.network.session.Session
 import com.henriquesebastiao.downtify.core.network.session.SessionStore
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.util.concurrent.ExecutionException
@@ -51,6 +52,7 @@ class CarBrowserTest {
         MutableStateFlow<Session?>(Session("https://fixture.test", "server", "Test", "device", "fixture"))
     private val snapshot = MutableStateFlow<LibrarySnapshot?>(null)
     private lateinit var browser: CarBrowser
+    private lateinit var artwork: SessionArtworkCache
 
     @Before fun setUp() {
         val repository = mockk<LibraryRepository>()
@@ -63,7 +65,8 @@ class CarBrowserTest {
         every { sessions.current } answers { paired.value }
         every { sessions.session } returns paired
         coEvery { sessions.ensureLoaded() } returns Unit
-        val artwork = mockk<SessionArtworkCache>()
+        artwork = mockk<SessionArtworkCache>()
+        every { artwork.changes } returns MutableStateFlow(0L)
         coEvery { artwork.cached(any(), any()) } returns null
         coEvery { artwork.prepare(any(), any(), any()) } returns null
         browser = CarBrowser(RuntimeEnvironment.getApplication(), repository, offline, sessions, artwork, scope)
@@ -92,6 +95,16 @@ class CarBrowserTest {
             browser.onGetChildren(session, controller, CarLibrary.ROOT, 0, 20, null)
                 .get(5, TimeUnit.SECONDS).value!!.size,
         )
+    }
+
+    @Test fun `normal audio buffer filling does not starve car collection artwork`() {
+        every { session.player.playWhenReady } returns true
+        every { session.player.isLoading } returns true
+        every { session.player.playbackState } returns androidx.media3.common.Player.STATE_READY
+
+        browser.onGetChildren(session, controller, CarLibrary.TRACKS, 0, 20, null).get(5, TimeUnit.SECONDS)
+
+        coVerify(timeout = 1500, atLeast = 1) { artwork.prepare(any(), any(), true) }
     }
 
     @Test fun `root announces search and keeps all categories accessible on limited receivers`() {
@@ -143,6 +156,19 @@ class CarBrowserTest {
         assertEquals(listOf("b", "a"), result.mediaItems.map { it.mediaId })
         assertEquals(0, result.startIndex)
         assertEquals(5000L, result.startPositionMs)
+    }
+
+    @Test fun `car playback never publishes an HTTP artwork URL before the local image is ready`() {
+        val result = browser.onSetMediaItems(
+            session,
+            controller,
+            mutableListOf(MediaItem.Builder().setMediaId("a").build()),
+            0,
+            C.TIME_UNSET,
+        ).get(5, TimeUnit.SECONDS)
+        val item = result.mediaItems.single()
+        assertNull(item.mediaMetadata.artworkUri)
+        assertEquals("https", MediaItems.originalArtwork(item)?.scheme)
     }
 
     @Test fun `external URI never overrides the catalog audio source`() {
@@ -223,7 +249,9 @@ class CarBrowserTest {
     @Test fun `search results use library IDs and include no authenticated image URL`() {
         val result = browser.onGetSearchResult(session, controller, "Artist", 0, 20, null).get(5, TimeUnit.SECONDS)
         assertEquals(2, result.value!!.count { it.mediaMetadata.isPlayable == true })
-        result.value!!.forEach { assertNull(it.mediaMetadata.artworkUri) }
+        result.value!!.forEach {
+            assertTrue(it.mediaMetadata.artworkUri?.scheme in setOf(null, "content", "android.resource"))
+        }
     }
 
     private fun track(id: String) = Track(
@@ -236,6 +264,6 @@ class CarBrowserTest {
             "Other title"
         },
         "Artist", listOf("Artist"), "Album", "Artist",
-        "album", "artist", if (id == "a") 1 else 2, "2026", 120.0, "flac", 0, 44100, 2, 100, 0, false, emptyList(),
+        "album", "artist", if (id == "a") 1 else 2, "2026", 120.0, "flac", 0, 44100, 2, 100, 0, true, emptyList(),
     )
 }

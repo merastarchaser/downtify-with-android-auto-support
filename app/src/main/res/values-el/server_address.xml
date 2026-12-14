@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_address">Αλλαγή διεύθυνσης διακομιστή</string>
+    <string name="settings_change_address_body">Χρησιμοποιήστε τη διεύθυνση VPN για πρόσβαση στον ίδιο διακομιστή εκτός σπιτιού. Ο λογαριασμός, η βιβλιοθήκη και οι λήψεις διατηρούνται.</string>
+    <string name="settings_change_address_different">Αυτός είναι διαφορετικός διακομιστής. Η διεύθυνση δεν άλλαξε.</string>
+    <string name="settings_address_checking">Έλεγχος…</string>
+    <string name="settings_address_save">Αποθήκευση διεύθυνσης</string>
+</resources>

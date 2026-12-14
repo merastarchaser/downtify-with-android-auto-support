@@ -5,15 +5,15 @@ updates:
     schedule:
       interval: "cron"
       cronjob: "0 1 1 * *"
-      timezone: "America/Sao_Paulo"
+      timezone: "America/Bogota"
     assignees:
-      - "henriquesebastiao"
+      - "merastarchaser"
 
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
       interval: "cron"
       cronjob: "0 1 1 * *"
-      timezone: "America/Sao_Paulo"
+      timezone: "America/Bogota"
     assignees:
-      - "henriquesebastiao"
+      - "merastarchaser"

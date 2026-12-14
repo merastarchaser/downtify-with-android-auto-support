@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_address">Szervercím módosítása</string>
+    <string name="settings_change_address_body">Használja a VPN címét ugyanazon szerver otthonon kívüli eléréséhez. A fiók, a könyvtár és a letöltések megmaradnak.</string>
+    <string name="settings_change_address_different">Ez egy másik szerver. A cím nem változott.</string>
+    <string name="settings_address_checking">Ellenőrzés…</string>
+    <string name="settings_address_save">Cím mentése</string>
+</resources>

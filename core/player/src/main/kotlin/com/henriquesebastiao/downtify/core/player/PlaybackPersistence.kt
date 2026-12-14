@@ -30,6 +30,7 @@ internal class PlaybackPersistence(
     private val repository: PlaybackRepository,
     private val sessions: SessionStore,
     private val scope: CoroutineScope,
+    private val artwork: SessionArtworkCache? = null,
 ) : Player.Listener {
     private val ready = CompletableDeferred<Unit>()
     private var items: List<SavedPlaybackItem> = emptyList()
@@ -53,12 +54,18 @@ internal class PlaybackPersistence(
                 val paired = sessions.current ?: return@launch
                 owner = paired.playbackOwner
                 val state = withTimeout(RESTORE_TIMEOUT_MS) { repository.load(paired.playbackOwner) }
+                val restored = withContext(Dispatchers.IO) {
+                    state?.items.orEmpty().map { saved ->
+                        val item = MediaItems.restored(saved, paired.baseUrl)
+                        val source = MediaItems.originalArtwork(item)
+                        val local = source?.let { artwork?.cached(item.mediaId, it) }
+                        if (local == null) item else MediaItems.withArtwork(item, local)
+                    }
+                }
                 if (sessions.current?.playbackOwner != paired.playbackOwner) return@launch
                 if (state != null && !queueTouched && player.mediaItemCount == 0) {
                     player.setMediaItems(
-                        state.items.map {
-                            MediaItems.restored(it, paired.baseUrl)
-                        },
+                        restored,
                         state.index,
                         state.positionMs,
                     )

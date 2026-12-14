@@ -1,7 +1,10 @@
 package com.henriquesebastiao.downtify.core.player
 
 import com.henriquesebastiao.downtify.core.data.library.LibrarySnapshot
+import com.henriquesebastiao.downtify.core.model.PlaybackContext
+import com.henriquesebastiao.downtify.core.model.PlaybackContextType
 import com.henriquesebastiao.downtify.core.model.Playlist
+import com.henriquesebastiao.downtify.core.model.RecentContext
 import com.henriquesebastiao.downtify.core.model.Track
 import java.text.Normalizer
 import java.util.Base64
@@ -14,6 +17,7 @@ internal class CarLibrary(
     likedIds: List<String>,
     offlineIds: Set<String>,
     private val shuffleTitle: String = "Shuffle all",
+    recents: List<RecentContext> = emptyList(),
 ) {
     data class Entry(
         val id: String,
@@ -27,6 +31,7 @@ internal class CarLibrary(
     private val browseChildren = mutableMapOf<String, List<Entry>>()
     private val entries = mutableMapOf<String, Entry>()
     private val positions = mutableMapOf<String, Pair<String, Int>>()
+    private val contexts = mutableMapOf<String, PlaybackContext>()
     private val searchable: List<Pair<Entry, String>>
 
     init {
@@ -34,24 +39,58 @@ internal class CarLibrary(
         addTracks(TRACKS, tracks)
         addTracks(FAVORITES, snapshot.tracks(likedIds))
         addTracks(OFFLINE, tracks.filter { it.id in offlineIds })
+        contexts[TRACKS] = PlaybackContext(PlaybackContextType.Songs, "", "")
+        contexts[FAVORITES] = PlaybackContext(PlaybackContextType.Liked, "", "")
         children[PLAYLISTS] = playlists.sortedBy { normalized(it.title) }.map { playlist ->
             val id = folder("playlist", playlist.name)
             addTracks(id, snapshot.tracks(playlist.trackIds))
+            contexts[id] = PlaybackContext(PlaybackContextType.Playlist, playlist.name, playlist.title)
             Entry(id, playlist.title, coverTrackId = snapshot.tracks(playlist.trackIds).firstOrNull { it.hasCover }?.id)
         }
         children[ALBUMS] = snapshot.albums.sortedWith(compareBy({ normalized(it.title) }, { it.id })).map { album ->
             val id = folder("album", album.id)
             addTracks(id, album.tracks)
+            contexts[id] = PlaybackContext(PlaybackContextType.Album, album.id, album.title)
             Entry(id, album.title, album.artist, coverTrackId = album.coverTrackId)
         }
         children[ARTISTS] = snapshot.artists.sortedWith(compareBy({ normalized(it.name) }, { it.id })).map { artist ->
             val id = folder("artist", artist.id)
             val artistTracks = artist.albums.flatMap { it.tracks }
             addTracks(id, artistTracks)
+            contexts[id] = PlaybackContext(PlaybackContextType.Artist, artist.id, artist.name)
             Entry(id, artist.name, coverTrackId = artist.coverTrackId)
         }
         children.values.flatten().forEach { entries[it.id] = it }
-        searchable = (children[ARTISTS].orEmpty() + children[ALBUMS].orEmpty() + children[TRACKS].orEmpty()).map {
+        children[HOME] = (
+            recents.mapNotNull { recent ->
+                val id = when (recent.type) {
+                    PlaybackContextType.Album -> folder("album", recent.refId)
+                    PlaybackContextType.Artist -> folder("artist", recent.refId)
+                    PlaybackContextType.Playlist -> folder("playlist", recent.refId)
+                    PlaybackContextType.Liked -> FAVORITES
+                    PlaybackContextType.Songs -> TRACKS
+                }
+                entries[id]
+            } + playlists.filter { it.favorite }.mapNotNull { entries[folder("playlist", it.name)] } +
+                snapshot.albums.sortedByDescending { it.added }.take(8).mapNotNull { entries[folder("album", it.id)] }
+            ).distinctBy { it.id }.take(24)
+        children[OFFLINE_PLAYLISTS] = children[PLAYLISTS].orEmpty().mapNotNull { playlist ->
+            val downloaded = children[playlist.id].orEmpty().mapNotNull(Entry::track).filter { it.id in offlineIds }
+            if (downloaded.isEmpty()) return@mapNotNull null
+            val id = folder("downloaded", playlist.id)
+            addTracks(id, downloaded)
+            playlist.copy(id = id, coverTrackId = downloaded.firstOrNull { it.hasCover }?.id)
+        }
+        children[OFFLINE_ALBUMS] = children[ALBUMS].orEmpty().mapNotNull { album ->
+            val downloaded = children[album.id].orEmpty().mapNotNull(Entry::track).filter { it.id in offlineIds }
+            if (downloaded.isEmpty()) return@mapNotNull null
+            val id = folder("downloaded", album.id)
+            addTracks(id, downloaded)
+            album.copy(id = id, coverTrackId = downloaded.firstOrNull { it.hasCover }?.id)
+        }
+        addTracks(OFFLINE_FAVORITES, snapshot.tracks(likedIds).filter { it.id in offlineIds })
+        children.values.flatten().forEach { entries[it.id] = it }
+        searchable = listOf(PLAYLISTS, ARTISTS, ALBUMS, TRACKS).flatMap { children[it].orEmpty() }.map {
             it to normalized("${it.title} ${it.subtitle} ${it.track?.album.orEmpty()}")
         }
         children.toMap().forEach { (parent, rows) -> group(parent, rows) }
@@ -75,12 +114,12 @@ internal class CarLibrary(
             emptyList()
         }
 
-        if (rows.size <= MAX_CHILDREN) {
+        if (rows.size + prefixItems.size <= MAX_CHILDREN) {
             browseChildren[parent] = prefixItems + rows
             return
         }
-        var span = MAX_CHILDREN
-        while ((rows.size.toLong() + span - 1) / span > MAX_CHILDREN) span *= MAX_CHILDREN
+        var span = MAX_CHILDREN - 1
+        while ((rows.size.toLong() + span - 1) / span + prefixItems.size > MAX_CHILDREN) span *= MAX_CHILDREN - 1
         browseChildren[parent] = prefixItems + rows.chunked(span).mapIndexed { index, part ->
             val id = "auto:range:${encode(parent)}:$index"
             group(id, part)
@@ -107,6 +146,7 @@ internal class CarLibrary(
 
     fun children(parent: String): List<Entry>? = browseChildren[parent]
     fun item(id: String): Entry? = entries[id]
+    fun context(id: String): PlaybackContext? = contexts[positions[id]?.first ?: id]
 
     /** Only known playable IDs from this association can become playback items. */
     fun track(id: String): Track? = entries[id]?.track ?: snapshot.byId[id]
@@ -120,9 +160,12 @@ internal class CarLibrary(
     /** Starting a row keeps the rest of that playlist/album in the shared player queue. */
     fun playback(id: String): Pair<List<Track>, Int>? {
         if (id.startsWith(SHUFFLE_PREFIX)) {
+            if (id !in entries) return null
             val encodedParent = id.removePrefix(SHUFFLE_PREFIX)
             val parent = decode(encodedParent)
-            val tracks = children[parent].orEmpty().mapNotNull(Entry::track)
+            val tracks = browseChildren[parent].orEmpty().mapNotNull(Entry::track).ifEmpty {
+                children[parent].orEmpty().mapNotNull(Entry::track)
+            }
             return if (tracks.isNotEmpty()) tracks.shuffled() to 0 else null
         }
         val entry = entries[id]
@@ -130,6 +173,7 @@ internal class CarLibrary(
             val (parent, index) = positions[id] ?: return null
             return children[parent].orEmpty().mapNotNull(Entry::track) to index
         }
+        children[id]?.mapNotNull(Entry::track)?.takeIf { it.isNotEmpty() }?.let { return it to 0 }
         return snapshot.byId[id]?.let { listOf(it) to 0 }
     }
 
@@ -156,8 +200,15 @@ internal class CarLibrary(
         const val ALBUMS = "auto:albums"
         const val TRACKS = "auto:tracks"
         const val OFFLINE = "auto:offline"
+        const val HOME = "auto:home"
+        const val OFFLINE_PLAYLISTS = "auto:offline-playlists"
+        const val OFFLINE_ALBUMS = "auto:offline-albums"
+        const val OFFLINE_FAVORITES = "auto:offline-favorites"
         const val SHUFFLE_PREFIX = "auto:shuffle:"
-        val ROOTS = listOf(PLAYLISTS, FAVORITES, ARTISTS, ALBUMS, TRACKS, OFFLINE)
+        val ROOTS = listOf(
+            PLAYLISTS, FAVORITES, ARTISTS, ALBUMS, TRACKS, OFFLINE, HOME,
+            OFFLINE_PLAYLISTS, OFFLINE_ALBUMS, OFFLINE_FAVORITES,
+        )
         private val MARKS = Regex("\\p{M}+")
 
         fun <T> page(items: List<T>, page: Int, size: Int): List<T> {

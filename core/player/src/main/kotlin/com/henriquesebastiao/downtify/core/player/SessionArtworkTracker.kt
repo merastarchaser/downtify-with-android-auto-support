@@ -37,7 +37,8 @@ internal class SessionArtworkTracker(
                     it?.artworkOwner
                 },
                 network.status,
-            ) { owner, status -> owner to status.online }
+                cache.changes,
+            ) { owner, status, revision -> Triple(owner, status.online, revision) }
                 .distinctUntilChanged().collect {
                     targets = emptyList()
                     update()

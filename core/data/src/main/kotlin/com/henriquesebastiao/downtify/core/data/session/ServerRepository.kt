@@ -47,6 +47,8 @@ enum class ConnectionState {
     DifferentServer,
 }
 
+enum class AddressChangeResult { Changed, InvalidAddress, Unreachable, DifferentServer, SessionChanged }
+
 /** The paired server: signing in or pairing, forgetting it, and what it currently says about itself. */
 @Singleton
 class ServerRepository @Inject constructor(
@@ -86,6 +88,34 @@ class ServerRepository @Inject constructor(
     suspend fun probe(input: String): ServerProbe.Result = probe.probe(input)
 
     suspend fun check(baseUrl: String): ServerProbe.Result = probe.check(baseUrl)
+
+    /** Moves this association to another address of the same server without signing out or clearing files. */
+    suspend fun changeAddress(input: String): AddressChangeResult {
+        val previous = sessions.current ?: return AddressChangeResult.SessionChanged
+        val found = when (val result = probe.probe(input)) {
+            is ServerProbe.Result.Found -> result
+            ServerProbe.Result.InvalidAddress -> return AddressChangeResult.InvalidAddress
+            else -> return AddressChangeResult.Unreachable
+        }
+        if (previous.serverId.isBlank() || found.info.serverId != previous.serverId) {
+            return AddressChangeResult.DifferentServer
+        }
+        var changed = false
+        withContext(Dispatchers.IO) {
+            sessions.update { current ->
+                if (current != previous) {
+                    current
+                } else {
+                    changed = true
+                    current.copy(baseUrl = found.baseUrl, serverName = found.info.name)
+                }
+            }
+        }
+        if (!changed) return AddressChangeResult.SessionChanged
+        saveInfo(found.info)
+        connectionState.value = ConnectionState.Connected
+        return AddressChangeResult.Changed
+    }
 
     /** Signs in to the server at [baseUrl] (already checked: [info]) with the account's password. */
     suspend fun signIn(baseUrl: String, info: ServerInfo, username: String, password: String): PairingClient.Result =

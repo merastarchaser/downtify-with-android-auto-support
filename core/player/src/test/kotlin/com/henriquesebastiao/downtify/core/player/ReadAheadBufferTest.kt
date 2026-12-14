@@ -34,6 +34,7 @@ import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -168,10 +169,12 @@ class ReadAheadBufferTest {
                 assertEquals(0, web.requestCount)
                 preferences.value = preferences.value.copy(readAhead = ReadAheadPolicy(3, 100, false))
                 await { buffer.enabled && buffer.state.value.target == 3 }
+                assertFalse(buffer.preloadsOnCurrentNetwork)
                 assertEquals(0, web.requestCount)
                 preferences.value = preferences.value.copy(readAhead = ReadAheadPolicy(3, 100, true))
                 delay(100)
                 assertEquals(0, web.requestCount)
+                assertTrue(buffer.preloadsOnCurrentNetwork)
                 loading = false
                 buffer.onEvents(
                     player,

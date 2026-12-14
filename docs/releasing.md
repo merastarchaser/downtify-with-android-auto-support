@@ -1,57 +1,41 @@
-# Releasing
+# Compilación y publicación de esta edición
 
-Publishing a GitHub release builds the app in CI and attaches the signed APK
-(`downtify-android-v<version>.apk`, plus a `.sha256`) to it — see
-`.github/workflows/release.yml`.
+Esta edición deriva de [Downtify for Android](https://github.com/henriquesebastiao/downtify-android), de Henrique Sebastião. El producto se muestra como Downtify y la variante distribuida es **auto**, con identificador `com.henriquesebastiao.downtify.auto`.
 
-## Each release
+## Compilar
 
-1. In `app/build.gradle.kts`, under `defaultConfig`:
-   - `versionName` — the version people see, e.g. `"0.2.0"`. It's the only place: Settings › About reads it
-     from `BuildConfig.VERSION_NAME`.
-   - `versionCode` — an integer that **must go up with every release** (Android refuses to update to an equal
-     or lower one). Nothing checks it for you.
-2. Commit and push that change.
-3. On GitHub, create a release with the tag `v<versionName>` (e.g. `v0.2.0`) on that commit and **publish** it
-   (a draft or a pre-release saved as a draft doesn't trigger the build).
-4. The workflow checks the tag against `versionName` (and fails with a message if they differ), builds, checks the
-   signature, and uploads the APK to the release. A few minutes later it's in the release's assets.
-
-To rebuild an existing release (say a secret was wrong): Actions › Release APK › Run workflow, and give its tag.
-
-## One-time setup: the release key
-
-The APK has to be signed with the same key every time, or phones can't update from one release to the next.
-Create it once and **keep a backup outside GitHub** — if it's lost, no future release can update the installed apps.
+Utiliza Java 21, el Android SDK y `local.properties` con `sdk.dir` apuntando al SDK de tu máquina:
 
 ```bash
-keytool -genkeypair -v -keystore downtify-release.jks -alias downtify \
-  -keyalg RSA -keysize 4096 -validity 10000
-base64 -w0 downtify-release.jks   # macOS: base64 -i downtify-release.jks
+./gradlew spotlessCheck detekt
+./gradlew :core:data:testDebugUnitTest :core:player:testDebugUnitTest :app:testDebugUnitTest
+./gradlew :app:lintAuto :app:assembleAuto
 ```
 
-Then add four repository secrets (Settings › Secrets and variables › Actions):
+El APK se genera en `app/build/outputs/apk/auto/app-auto.apk`. Es una compilación con R8 y reducción de recursos. La variante `release` conserva la identidad original de la base; para distribuir esta edición usa `auto`.
 
-| Secret | Value |
-|---|---|
-| `ANDROID_KEYSTORE_BASE64` | the base64 output above |
-| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
-| `ANDROID_KEY_ALIAS` | `downtify` (the `-alias` you gave) |
-| `ANDROID_KEY_PASSWORD` | the key password |
+## Firma y compatibilidad
 
-Never commit the keystore (`*.jks` is git-ignored).
+Android solo actualiza una instalación si coinciden identificador y clave de firma. La firma del autor original no está disponible en este proyecto. Una compilación local sin clave configurada utiliza la clave de desarrollo local, por lo que otra máquina puede producir una firma diferente.
 
-## Building a release APK locally
-
-`./gradlew :app:assembleRelease` signs with the debug key unless these are set (the CI workflow sets them):
+Para una clave propia mantenida fuera de Git, el proceso de compilación admite estas variables:
 
 ```bash
-export DOWNTIFY_KEYSTORE_FILE=/path/to/downtify-release.jks
-export DOWNTIFY_KEYSTORE_PASSWORD=…
-export DOWNTIFY_KEY_ALIAS=downtify
-export DOWNTIFY_KEY_PASSWORD=…
+export DOWNTIFY_KEYSTORE_FILE=/ruta/privada/release.jks
+export DOWNTIFY_KEYSTORE_PASSWORD='valor-configurado-localmente'
+export DOWNTIFY_KEY_ALIAS='alias-configurado-localmente'
+export DOWNTIFY_KEY_PASSWORD='valor-configurado-localmente'
+./gradlew :app:assembleAuto
 ```
 
-The result is `app/build/outputs/apk/release/app-release.apk`. R8 shrinks it, so run a release build on a device
-before you publish when you've added a library: reflection-based libraries need keep rules in
-`app/proguard-rules.pro` (the ML Kit scanner one is there).
+No publiques la clave ni sus contraseñas. Usar otra clave no permite actualizar las instalaciones existentes. La publicación inicial 0.4.0-auto.2 conserva la firma local de la compilación probada; no es una firma del autor original. Su certificado SHA-256 es `ad84d2b02bda8b0cb06d5421a26c962a5bc09a4ef2c69827b57b9d0db08c37a2`.
+
+## Publicar una versión
+
+1. Actualiza versión base, sufijo de la variante auto y versionCode, cuando corresponda. No reduzcas versionCode al actualizar una instalación.
+2. Incorpora el cambio a main mediante un PR aprobado, o mediante el push normal autorizado del propietario.
+3. Compila, verifica la firma con `apksigner verify --print-certs`, prueba el APK y genera su SHA-256.
+4. Crea manualmente una release con el tag de la versión completa, por ejemplo `v0.4.0-auto.2`, apuntando al commit correspondiente.
+5. Adjunta el APK y su checksum. GitHub proporciona también el código fuente de ese tag.
+
+No hay un workflow que publique automáticamente ni se han subido claves de firma a GitHub. CI compila el APK para comprobar el código, pero una firma generada por un runner temporal no sirve como actualización de la distribución instalada.

@@ -286,16 +286,16 @@ class OfflineRepository @Inject constructor(
         data object OutOfSpace : Step
     }
 
-    private suspend fun commit(track: Track, part: OfflineTarget, bytes: Long): OfflineAudio? {
+    private suspend fun commit(track: Track, part: OfflineTarget, bytes: Long): OfflineAudio? = locationMutex.withLock {
         if (track.id !in state.filterNotNull().first().plan.keep) {
             part.delete()
-            return null
+            return@withLock null
         }
         val audio = storage.commit(part, track)
         if (audio != null) {
             dao.upsertFile(OfflineFileEntity(track.id, audio.path, bytes, System.currentTimeMillis()))
         }
-        return audio
+        audio
     }
 
     private suspend fun migrateLegacy() {
@@ -323,7 +323,7 @@ class OfflineRepository @Inject constructor(
         }
     }
 
-    private suspend fun reconcile(state: OfflineState) {
+    private suspend fun reconcile(state: OfflineState) = locationMutex.withLock {
         val plan = state.plan
         if (plan.toDelete.isNotEmpty()) {
             withContext(Dispatchers.IO) {
@@ -331,10 +331,13 @@ class OfflineRepository @Inject constructor(
             }
             dao.deleteFiles(plan.toDelete.toList())
             syncPlaylists(state)
-            return
+            return@withLock
         }
         withContext(Dispatchers.IO) {
             val keep = state.files.values.mapTo(mutableSetOf()) { it.fileName }
+            // A committed file can reach Room before its StateFlow snapshot reaches this collector.
+            // Commit and sweep share the mutex, so the fresh receipt protects its final path.
+            dao.files().mapTo(keep) { it.fileName }
             plan.toDownload.mapTo(keep) { OfflinePaths.part(it.id) }
             keep += storage.playlistPaths()
             storage.sweep(keep)

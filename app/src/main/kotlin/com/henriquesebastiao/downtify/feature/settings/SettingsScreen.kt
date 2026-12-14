@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.henriquesebastiao.downtify.BuildConfig
 import com.henriquesebastiao.downtify.R
 import com.henriquesebastiao.downtify.core.data.offline.OfflineLocationChange
+import com.henriquesebastiao.downtify.core.data.session.AddressChangeResult
 import com.henriquesebastiao.downtify.core.data.session.ConnectionState
 import com.henriquesebastiao.downtify.core.data.settings.ThemeMode
 import com.henriquesebastiao.downtify.core.data.settings.UserSettings
@@ -134,6 +135,7 @@ fun SettingsRoute(
             },
             onClearClientCertificate = { viewModel.setClientCertificate(null) },
             onUnpair = viewModel::unpair,
+            onChangeAddress = viewModel::changeAddress,
             onOpenWeb = {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, state.baseUrl.toUri())) }
             },
@@ -166,6 +168,7 @@ data class SettingsActions(
     val onClearClientCertificate: () -> Unit = {},
     val onUnpair: () -> Unit = {},
     val onOpenWeb: () -> Unit = {},
+    val onChangeAddress: suspend (String) -> AddressChangeResult = { AddressChangeResult.Unreachable },
 )
 
 private enum class SettingsDialog {
@@ -177,6 +180,7 @@ private enum class SettingsDialog {
     StreamCache,
     ClientCertificate,
     Unpair,
+    Address,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -244,6 +248,12 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                         }),
                     ),
                     GroupedRow(
+                        title = stringResource(R.string.settings_change_address),
+                        summary = state.address,
+                        icon = DowntifyIcons.OpenInNew,
+                        action = RowAction.Click({ dialog = SettingsDialog.Address }),
+                    ),
+                    GroupedRow(
                         title = stringResource(R.string.settings_unpair),
                         summary = stringResource(R.string.settings_unpair_body),
                         icon = DowntifyIcons.Unpair,
@@ -257,6 +267,12 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
     }
 
     when (dialog) {
+        SettingsDialog.Address -> ServerAddressDialog(
+            current = state.baseUrl,
+            changeAddress = actions.onChangeAddress,
+            onDismiss = { dialog = null },
+        )
+
         SettingsDialog.WifiQuality -> ChoiceDialog(
             title = stringResource(R.string.settings_quality_wifi),
             options = state.qualityOptions,

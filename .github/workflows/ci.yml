@@ -1,7 +1,6 @@
 name: CI
 
-# Lint and test every push to main and every pull request into it: the checks CLAUDE.md asks of
-# every change ("Testing and quality"), short of building the APKs (the release workflow does that).
+# Validate pull requests and owner pushes using the Android Auto build variant.
 
 on:
   push:
@@ -40,10 +39,13 @@ jobs:
         run: ./gradlew spotlessCheck detekt --stacktrace
 
       - name: Android lint
-        run: ./gradlew lint --stacktrace
+        run: ./gradlew :app:lintAuto --stacktrace
 
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest :core:model:test --stacktrace
+        run: ./gradlew :core:data:testDebugUnitTest :core:player:testDebugUnitTest :app:testDebugUnitTest :core:model:test --stacktrace
+
+      - name: Compile the Android Auto APK
+        run: ./gradlew :app:assembleAuto --stacktrace
 
       - name: Keep the reports
         if: failure()

@@ -63,7 +63,7 @@ class OfflineStorageTest {
 
         backend.target("Playlists/Mix.m3u").outputStream(false).use { it.write(1) }
 
-        assertEquals(File(temporary.root, "Playlists/Mix.m3u"), published)
+        assertEquals(File(temporary.root, "Playlists/Mix.m3u").canonicalFile, published)
     }
 
     @Test
@@ -99,6 +99,9 @@ class OfflineStorageTest {
         File(temporary.root, "personal.txt").writeText("keep")
 
         assertEquals(listOf("Music/song.flac"), backend.list().map { it.path })
+        backend.sweep(setOf("Music/song.flac"))
+        assertEquals(1L, backend.audio("Music/song.flac")?.bytes)
+        assertEquals("keep", File(temporary.root, "personal.txt").readText())
     }
 
     @Test

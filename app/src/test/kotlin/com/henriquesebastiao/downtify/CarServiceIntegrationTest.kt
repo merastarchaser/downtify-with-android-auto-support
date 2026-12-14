@@ -86,7 +86,12 @@ class CarServiceIntegrationTest {
         val root = await(controller.getLibraryRoot(null)).value!!
         val categories = await(controller.getChildren(root.mediaId, 0, 20, null)).value!!
         assertEquals(4, categories.size)
-        val favorites = categories.single {
+        val library = categories.single {
+            it.mediaMetadata.title.toString() ==
+                context.getString(com.henriquesebastiao.downtify.core.player.R.string.car_library)
+        }
+        val collections = await(controller.getChildren(library.mediaId, 0, 20, null)).value!!
+        val favorites = collections.single {
             it.mediaMetadata.title.toString() ==
                 context.getString(com.henriquesebastiao.downtify.core.player.R.string.car_favorites)
         }

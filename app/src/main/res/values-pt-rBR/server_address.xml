@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_address">Alterar endereço do servidor</string>
+    <string name="settings_change_address_body">Use o endereço da VPN para acessar o mesmo servidor fora de casa. Sua conta, biblioteca e downloads são mantidos.</string>
+    <string name="settings_change_address_different">Este é outro servidor. O endereço não foi alterado.</string>
+    <string name="settings_address_checking">Verificando…</string>
+    <string name="settings_address_save">Salvar endereço</string>
+</resources>

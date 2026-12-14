@@ -34,6 +34,7 @@ import com.henriquesebastiao.downtify.core.data.NetworkMonitor
 import com.henriquesebastiao.downtify.core.data.activity.PlaybackActivityReporter
 import com.henriquesebastiao.downtify.core.data.catalog.CatalogRepository
 import com.henriquesebastiao.downtify.core.data.library.LibraryRepository
+import com.henriquesebastiao.downtify.core.data.library.RecentsRepository
 import com.henriquesebastiao.downtify.core.data.listens.ListenReporter
 import com.henriquesebastiao.downtify.core.data.loudness.LoudnessProfiles
 import com.henriquesebastiao.downtify.core.data.offline.OfflineRepository
@@ -84,6 +85,8 @@ class PlaybackService : MediaLibraryService() {
 
     @Inject lateinit var library: LibraryRepository
 
+    @Inject lateinit var recents: RecentsRepository
+
     @Inject lateinit var reporter: ListenReporter
 
     @Inject lateinit var activityReporter: PlaybackActivityReporter
@@ -99,6 +102,11 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var loudness: LoudnessProfiles
 
     @Inject lateinit var readAhead: ReadAheadBuffer
+
+    @Inject lateinit var audioCache: AudioCacheStore
+
+    private var carPreloader: CarStreamPreloader? = null
+    private val carControllers = mutableSetOf<MediaSession.ControllerInfo>()
 
     @Inject lateinit var playback: PlaybackRepository
 
@@ -192,10 +200,13 @@ class PlaybackService : MediaLibraryService() {
                 !readAhead.enabled
             }).also { it.start() }
         readAhead.start(player, scope)
+        carPreloader = CarStreamPreloader(
+            player, resolver, audioCache, loudness, network, sessions, streamingClient, readAhead, scope,
+        ).also { it.start() }
         keepLikeButtonCurrent(player)
         stopWhenSignedOut(player)
         removeDeletedLibraryTracks(player)
-        persistence = PlaybackPersistence(player, playback, sessions, scope).also { it.start() }
+        persistence = PlaybackPersistence(player, playback, sessions, scope, artwork).also { it.start() }
     }
 
     /**
@@ -246,6 +257,7 @@ class PlaybackService : MediaLibraryService() {
         CarDiagnostics.service(false)
         syncCoordinator.setMediaServiceActive(false)
         artworkTracker?.stop()
+        carPreloader?.stop()
         readAhead.stop()
         persistence?.stop()
         listens?.stop()
@@ -347,7 +359,8 @@ class PlaybackService : MediaLibraryService() {
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
-    private inner class SessionCallback : CarBrowser(this@PlaybackService, library, offline, sessions, artwork, scope) {
+    private inner class SessionCallback :
+        CarBrowser(this@PlaybackService, library, offline, sessions, artwork, scope, recents) {
         private fun own(controller: MediaSession.ControllerInfo): Boolean =
             ControllerAccess.isApp(controller, packageName, Process.myUid())
 
@@ -388,7 +401,10 @@ class PlaybackService : MediaLibraryService() {
             val index = player.currentMediaItemIndex.coerceIn(0, count - 1)
             val position = player.currentPosition.coerceAtLeast(0)
             MediaSession.MediaItemsWithStartPosition(
-                (0 until count).map(player::getMediaItemAt),
+                (0 until count).map {
+                    val item = player.getMediaItemAt(it)
+                    if (own(controller)) item else carArtwork(item)
+                },
                 index,
                 position,
             )
@@ -401,6 +417,10 @@ class PlaybackService : MediaLibraryService() {
             if (!ControllerAccess.canConnect(controller, packageName, Process.myUid())) {
                 return MediaSession.ConnectionResult.reject()
             }
+            if (controller.packageName == "com.google.android.projection.gearhead") {
+                carControllers.add(controller)
+                carPreloader?.setConnected(true)
+            }
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
             if (own(controller)) {
                 commands.add(likeCommand).add(addToQueueCommand).add(moveInQueueCommand)
@@ -409,6 +429,12 @@ class PlaybackService : MediaLibraryService() {
             }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands.build()).build()
+        }
+
+        override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            super.onDisconnected(session, controller)
+            carControllers.remove(controller)
+            carPreloader?.setConnected(carControllers.isNotEmpty())
         }
 
         override fun onCustomCommand(
@@ -484,7 +510,13 @@ class PlaybackService : MediaLibraryService() {
                         }?.let { it.buildUpon().setUri(MediaItems.uriFor(it.mediaId)).build() }
                     }
                 }
-                resolved.toMutableList()
+                if (carControllers.isEmpty()) {
+                    resolved.toMutableList()
+                } else {
+                    resolved.map {
+                        carArtwork(it)
+                    }.toMutableList()
+                }
             }
         }
     }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_change_address">Sunucu adresini değiştir</string>
+    <string name="settings_change_address_body">Ev dışından aynı sunucuya erişmek için VPN adresini kullanın. Hesabınız, kitaplığınız ve indirmeleriniz korunur.</string>
+    <string name="settings_change_address_different">Bu farklı bir sunucu. Adres değiştirilmedi.</string>
+    <string name="settings_address_checking">Denetleniyor…</string>
+    <string name="settings_address_save">Adresi kaydet</string>
+</resources>

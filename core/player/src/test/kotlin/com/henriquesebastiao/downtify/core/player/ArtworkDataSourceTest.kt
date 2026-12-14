@@ -11,6 +11,8 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import io.mockk.every
+import io.mockk.mockk
 import java.io.File
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
@@ -68,14 +70,24 @@ class ArtworkDataSourceTest {
         }
     }
 
-    private fun read(uri: Uri): ByteArray {
+    @Test fun `initial server artwork URL resolves to downloaded bytes before any HTTP request`() {
+        fixture { file ->
+            assertArrayEquals(
+                BYTES,
+                read(Uri.parse("https://fixture.test/api/v1/tracks/local/cover"), Uri.fromFile(file)),
+            )
+        }
+    }
+
+    private fun read(uri: Uri, resolved: Uri = uri): ByteArray {
         val context = RuntimeEnvironment.getApplication()
         val http = OkHttpDataSource.Factory(
             OkHttpClient.Builder().addInterceptor {
                 error("Local artwork must not use HTTP")
             }.build(),
         )
-        val source = PlayerModule.artworkDataSource(context, http).createDataSource()
+        val artwork = mockk<SessionArtworkCache> { every { resolveLocal(uri) } returns resolved }
+        val source = PlayerModule.artworkDataSource(context, http, artwork).createDataSource()
         return try {
             source.open(DataSpec.Builder().setUri(uri).build())
             val output = java.io.ByteArrayOutputStream()

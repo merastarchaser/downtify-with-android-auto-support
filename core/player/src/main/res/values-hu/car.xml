@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="car_home">Kezdőlap</string>
+    <string name="car_downloads">Letöltések</string>
     <string name="car_library">Könyvtár</string>
     <string name="car_playlists">Lejátszási listák</string>
     <string name="car_favorites">Kedvencek</string>

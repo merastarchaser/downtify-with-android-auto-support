@@ -1,6 +1,6 @@
 # Downtify Android — conventions
 
-Native Android client for the Downtify self-hosted music server. Kotlin, Jetpack Compose + Material 3, Hilt, Media3, Room, DataStore. See README.md for build and setup.
+Unofficial derivative of https://github.com/henriquesebastiao/downtify-android with expanded Android Auto support. Native Android client for the Downtify self-hosted music server. Kotlin, Jetpack Compose + Material 3, Hilt, Media3, Room, DataStore. See README.md for build and setup.
 
 ## The server contract
 
@@ -71,7 +71,7 @@ Every task ends with a reply that lets the maintainer check the change by hand, 
 
 ## Releases
 
-- The version lives only in `app/build.gradle.kts` (`versionName`, and `versionCode`, which must rise with every release). Publishing a GitHub release tagged `v<versionName>` builds and attaches the signed APK in CI. Steps and the one-time key setup: `docs/releasing.md`.
+- The version lives only in `app/build.gradle.kts` (`versionName`, and `versionCode`, which must rise with every release). This edition builds the `auto` variant. Releases are built locally from reviewed main with the existing signing key and published manually; CI does not hold publishing keys. Steps and the one-time key setup: `docs/releasing.md`.
 - The release build is minified by R8: a library that works by reflection needs a keep rule in `app/proguard-rules.pro`. Run the release APK on a device (pair, sync, play, open the QR scanner) after adding a dependency.
 
 ## Server and client together
@@ -79,7 +79,7 @@ Every task ends with a reply that lets the maintainer check the change by hand, 
 The Android client lives in `~/git/downtify-android` (this repo), the server in `~/git/downtify`. They evolve as one product: when a task here needs a change on the other side — a new or changed `/api/v1` endpoint or field, a WebSocket frame, a server bug the app runs into, contract docs that are wrong — make that change in `~/git/downtify` in the same task, without stopping to ask. A session opened in the server repo may change this one the same way.
 
 - Before editing the other repo, read its `CLAUDE.md` and follow it there (ruff, tests, docs and translations rules, its quality bar). A server change the app relies on gets its docs (`docs/mobile-client-contract.md`, `docs/api-reference.md`) and tests in the same change. Installed apps keep calling the old shape, so add fields and endpoints rather than renaming or removing.
-- **Don't commit, stage or push, in either repo.** The maintainer commits by hand.
+- Follow CONTRIBUTING.md. Collaborators use PRs; @merastarchaser may explicitly authorize a normal direct push to main. Never force-push or delete main. Do not modify another repository unless the user requests that scope.
 - **No change goes undescribed.** Every edit to tracked files (code, tests, docs, config) is described in `commit-message.md` at the root of the repo it touched (git-ignored in both). A task that touched both repos leaves a message in each, and each mentions the other side ("Needs the server's …" / "Used by the Android app's …").
 - Write it before the final reply, as Conventional Commits (`feat:`, `fix:`, `build:`, `docs:`, `test:`, `refactor:`): imperative subject ≤ 72 characters, a body saying why, then what changed per file or area.
 - The file may hold an older message. If `git log` already has its subject, it was committed: replace it. If it describes changes still uncommitted, keep them: extend the message to cover everything pending, or add a separate message for unrelated work, separated by a `---` line and each naming the files it covers.
